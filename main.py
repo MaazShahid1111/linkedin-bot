@@ -20,8 +20,8 @@ client = genai.Client(api_key=GEMINI_KEY)
 
 def get_24h_news():
     feeds = [
-        "https://" + "https://feedburner.com",
-        "https://" + "https://bleepingcomputer.com"
+        "https://feeds." + "https://feedburner.com",
+        "https://www." + "https://bleepingcomputer.com"
     ]
     headlines = []
     for url in feeds:
@@ -36,7 +36,7 @@ def get_reddit_meme():
     random.shuffle(subreddits)
     for sub in subreddits:
         try:
-            url = "https://" + f"https://reddit.com{sub}/top.json?t=day&limit=10"
+            url = "https://www." + f"https://reddit.com{sub}/top.json?t=day&limit=10"
             r = requests.get(url, headers=headers, timeout=10)
             posts = r.json().get("data", {}).get("children", [])
             for p in posts:
@@ -141,7 +141,7 @@ def post_to_linkedin(caption, image_path):
         "LinkedIn-Version": "202411"
     }
 
-    init_url = "https://" + "https://linkedin.com"
+    init_url = "https://api." + "https://linkedin.com"
     init_res = requests.post(
         init_url,
         headers=headers,
@@ -157,7 +157,7 @@ def post_to_linkedin(caption, image_path):
         put_res = requests.put(upload_url, data=f, headers={"Authorization": f"Bearer {LINKEDIN_TOKEN}"})
         put_res.raise_for_status()
 
-    post_url = "https://" + "https://linkedin.com"
+    post_url = "https://api." + "https://linkedin.com"
     post_payload = {
         "author": ORG_URN,
         "commentary": caption,
