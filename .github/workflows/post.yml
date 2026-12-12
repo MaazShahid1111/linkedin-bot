@@ -1,19 +1,25 @@
-﻿name: Daily LinkedIn Cyber Posts
+name: Daily LinkedIn Cyber Posts
 
 on:
   schedule:
-    - cron: '0 4 * * *'
-    - cron: '0 14 * * *'
+    - cron: '0 4 * * *'    # 9:00 AM PKT  -> What Happened in Tech/Cyber (24h News + Real News Photo)
+    - cron: '0 9 * * *'    # 2:00 PM PKT  -> Authority & NexusZero 2.7 Conversion Post + Human Photo
+    - cron: '0 14 * * *'   # 7:00 PM PKT  -> Daily Trending Cyber Meme
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Post type to run manually (news, pitch, or meme)'
+        required: false
+        default: 'news'
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - run: pip install -r requirements.txt
       - name: Run Automation Script
         env:
@@ -22,7 +28,11 @@ jobs:
           LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
           LINKEDIN_ORG_URN: ${{ secrets.LINKEDIN_ORG_URN }}
         run: |
-          if [ "${{ github.event.schedule }}" == "0 14 * * *" ]; then
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            python main.py "${{ github.event.inputs.mode }}"
+          elif [ "${{ github.event.schedule }}" == "0 9 * * *" ]; then
+            python main.py pitch
+          elif [ "${{ github.event.schedule }}" == "0 14 * * *" ]; then
             python main.py meme
           else
             python main.py news
