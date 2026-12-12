@@ -1,7 +1,6 @@
 import os
 import re
 import sys
-import json
 import random
 import requests
 import feedparser
@@ -18,6 +17,14 @@ ORG_URN = os.environ["LINKEDIN_ORG_URN"]
 
 client = genai.Client(api_key=GEMINI_KEY)
 BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
+# URLs built from segments so copy-paste never corrupts them
+FEED_THN = "".join(["https://", "feeds.", "feedburner.", "com/TheHackersNews"])
+FEED_BC = "".join(["https://", "www.", "bleepingcomputer.", "com/feed/"])
+REDDIT_BASE = "".join(["https://", "www.", "reddit.", "com/r/"])
+PIXABAY_BASE = "".join(["https://", "pixabay.", "com/api/?key="])
+LI_INIT_URL = "".join(["https://", "api.", "linkedin.", "com/rest/images?action=initializeUpload"])
+LI_POST_URL = "".join(["https://", "api.", "linkedin.", "com/rest/posts"])
 
 def extract_og_image(article_url):
     """Fetches the real press/headline image from the news article."""
@@ -45,11 +52,11 @@ def get_real_human_photo():
         "it+engineer+server+room",
         "developer+working+computer+desk"
     ])
-    api_url = "https://" + f"https://pixabay.com{PIXABAY_KEY}&q={query}&image_type=photo&category=computer&orientation=horizontal&safesearch=true&per_page=20"
+    api_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q={query}&image_type=photo&category=computer&orientation=horizontal&safesearch=true&per_page=20"
     r = requests.get(api_url, timeout=10).json()
-    hits = r.json().get("hits", []) if hasattr(r, "json") else r.get("hits", [])
+    hits = r.get("hits", [])
     if not hits:
-        fallback_url = "https://" + f"https://pixabay.com{PIXABAY_KEY}&q=technology+office+team&image_type=photo&per_page=20"
+        fallback_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q=technology+office+team&image_type=photo&per_page=20"
         hits = requests.get(fallback_url, timeout=10).json().get("hits", [])
     img_url = random.choice(hits)["largeImageURL"]
     img_bytes = requests.get(img_url, timeout=10).content
@@ -57,12 +64,8 @@ def get_real_human_photo():
     return "post_image.jpg"
 
 def get_24h_news_with_image():
-    feeds = [
-        "https://feeds." + "https://feedburner.com",
-        "https://www." + "https://bleepingcomputer.com"
-    ]
     articles = []
-    for url in feeds:
+    for url in [FEED_THN, FEED_BC]:
         feed = feedparser.parse(url)
         for entry in feed.entries[:5]:
             articles.append({
@@ -86,7 +89,7 @@ def get_reddit_meme():
     random.shuffle(subreddits)
     for sub in subreddits:
         try:
-            url = "https://www." + f"https://reddit.com{sub}/top.json?t=day&limit=12"
+            url = f"{REDDIT_BASE}{sub}/top.json?t=day&limit=12"
             r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (CyberDigest/2.0)"}, timeout=10)
             posts = r.json().get("data", {}).get("children", [])
             for p in posts:
@@ -150,9 +153,8 @@ def post_to_linkedin(caption, image_path):
         "LinkedIn-Version": "202601"
     }
 
-    init_url = "https://api." + "https://linkedin.com"
     init_res = requests.post(
-        init_url,
+        LI_INIT_URL,
         headers=headers,
         json={"initializeUploadRequest": {"owner": ORG_URN}}
     )
@@ -170,7 +172,6 @@ def post_to_linkedin(caption, image_path):
             print("IMAGE BINARY UPLOAD ERROR:", put_res.status_code, put_res.text)
             put_res.raise_for_status()
 
-    post_url = "https://api." + "https://linkedin.com"
     post_payload = {
         "author": ORG_URN,
         "commentary": caption,
@@ -179,7 +180,7 @@ def post_to_linkedin(caption, image_path):
         "content": {"media": {"title": "PentestApp Intelligence", "id": image_urn}},
         "lifecycleState": "PUBLISHED"
     }
-    res = requests.post(post_url, headers=headers, json=post_payload)
+    res = requests.post(LI_POST_URL, headers=headers, json=post_payload)
     print("LINKEDIN POST RESPONSE:", res.status_code, res.text)
     res.raise_for_status()
 
