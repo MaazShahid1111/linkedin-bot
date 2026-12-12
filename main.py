@@ -8,7 +8,7 @@ from io import BytesIO
 from PIL import Image
 from google import genai
 
-MODE = sys.argv[1] if len(sys.argv) > 1 else "news"  # "news", "pitch", or "meme"
+MODE = sys.argv[1] if len(sys.argv) > 1 else "news"
 
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
 PIXABAY_KEY = os.environ["PIXABAY_API_KEY"]
@@ -18,7 +18,6 @@ ORG_URN = os.environ["LINKEDIN_ORG_URN"]
 client = genai.Client(api_key=GEMINI_KEY)
 BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-# URLs built from segments so copy-paste never corrupts them
 FEED_THN = "".join(["https://", "feeds.", "feedburner.", "com/TheHackersNews"])
 FEED_BC = "".join(["https://", "www.", "bleepingcomputer.", "com/feed/"])
 REDDIT_BASE = "".join(["https://", "www.", "reddit.", "com/r/"])
@@ -27,7 +26,6 @@ LI_INIT_URL = "".join(["https://", "api.", "linkedin.", "com/rest/images?action=
 LI_POST_URL = "".join(["https://", "api.", "linkedin.", "com/rest/posts"])
 
 def extract_og_image(article_url):
-    """Fetches the real press/headline image from the news article."""
     try:
         html = requests.get(article_url, headers=BROWSER_HEADERS, timeout=10).text
         match = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.I)
@@ -45,7 +43,6 @@ def extract_og_image(article_url):
     return None
 
 def get_real_human_photo():
-    """Fetches a real photograph of engineers/security teams (strictly photos, no illustrations)."""
     query = random.choice([
         "software+engineer+laptop+office",
         "cybersecurity+analyst+monitors",
@@ -67,21 +64,31 @@ def get_24h_news_with_image():
     articles = []
     for url in [FEED_THN, FEED_BC]:
         feed = feedparser.parse(url)
-        for entry in feed.entries[:5]:
+        for entry in feed.entries[:4]:
             articles.append({
                 "title": entry.title,
                 "link": entry.link,
-                "summary": re.sub(r"<[^>]+>", "", entry.summary)[:250]
+                "summary": re.sub(r"<[^>]+>", "", entry.summary)[:260]
             })
     random.shuffle(articles)
+
     chosen_img = None
+    lead_article = None
+    other_articles = []
     for art in articles:
-        chosen_img = extract_og_image(art["link"])
-        if chosen_img:
-            break
+        if not chosen_img:
+            img = extract_og_image(art["link"])
+            if img:
+                chosen_img = img
+                lead_article = art
+                continue
+        other_articles.append(art)
+
+    ordered = ([lead_article] if lead_article else []) + other_articles
     if not chosen_img:
         chosen_img = get_real_human_photo()
-    news_digest = "\n".join([f"- {a['title']}: {a['summary']}" for a in articles[:5]])
+
+    news_digest = "\n".join([f"Story {i+1}: {a['title']} — {a['summary']}" for i, a in enumerate(ordered[:3])])
     return news_digest, chosen_img
 
 def get_reddit_meme():
@@ -106,21 +113,33 @@ def get_reddit_meme():
 def write_human_post(mode, context_text=""):
     base_rules = """
     WRITING STYLE (CRITICAL):
-    - Write like a sharp, seasoned offensive security engineer talking to founders and CTOs—NEVER sound like generic AI ("In today's digital landscape", "Let's dive in", emojis overload, or buzzword fluff).
-    - Follow the 10-3-1 rhythm: Keep sentences punchy (~10 words max per line) with a blank line between every single line.
-    - Every 3rd line must hit with a strong, concrete word (e.g., Breached, Exposed, Unpatched, Compromised, Hijacked, Leaked).
+    - Write like a sharp, seasoned offensive security engineer talking to founders and CTOs—NEVER sound like generic AI ("In today's digital landscape", "Let's dive in", emoji spam, or buzzword fluff).
+    - Keep lines crisp (~10-12 words max per line) with clean spacing so it scans effortlessly on mobile.
+    - Spell every group name, library, and CVE ID accurately from the source text.
     - Include 3-4 relevant hashtags at the very bottom.
     """
 
     if mode == "news":
         prompt = f"""
-        Summarize what actually happened in tech & cybersecurity in the last 24 hours based on these real stories:
+        Write a sharp daily cybersecurity briefing based on these 3 real stories from the last 24 hours (Story 1 MUST be covered first because the attached image is from Story 1):
         {context_text}
 
         {base_rules}
-        - Highlight the 2-3 biggest incidents clearly so a busy CTO understands the real-world impact in 15 seconds.
-        - End the post with this exact call-to-action line before the hashtags:
-          "Stay updated on daily cyber threats and tech shifts — follow PentestApp."
+        EXACT STRUCTURE TO FOLLOW:
+        Line 1: A bold, scroll-stopping 1-line hook about the last 24 hours in cyber (e.g., "3 major security incidents hit production systems in the last 24 hours:").
+        [blank line]
+        1. [Story 1 headline in 8-10 punchy words]
+        [1 short sentence explaining what got breached/exposed and the real impact]
+        [blank line]
+        2. [Story 2 headline in 8-10 punchy words]
+        [1 short sentence explaining the vulnerability or impact]
+        [blank line]
+        3. [Story 3 headline in 8-10 punchy words]
+        [1 short sentence explaining the impact]
+        [blank line]
+        Stay updated on daily cyber threats and tech shifts — follow PentestApp.
+        [blank line]
+        #CyberSecurity #InfoSec #ThreatIntel #CISO
         """
     elif mode == "pitch":
         prompt = f"""
@@ -128,15 +147,16 @@ def write_human_post(mode, context_text=""):
         Context: {context_text}
 
         {base_rules}
-        - Give 80% pure, actionable technical insight first so they trust our expertise.
-        - In the final 2 lines, naturally mention how our NexusZero 2.7 engine at pentestapp.tech continuously maps external assets and verifies real vulnerabilities without false positives—and invite them to run a free baseline check on their domain.
+        - Start with a 1-line scroll-stopping hook.
+        - Give 80% pure, actionable technical insight in 4-5 short, spaced lines so they trust our expertise.
+        - In the final 2 lines, naturally explain how our NexusZero 2.7 engine at pentestapp.tech continuously maps external assets and verifies real vulnerabilities without false positives—and invite them to run a free baseline check on their domain.
         """
     else:
         prompt = f"""
         Write a short, witty, relatable LinkedIn caption reacting to this cybersecurity meme: "{context_text}"
 
         {base_rules}
-        - Keep it to 4-5 punchy lines total.
+        - Keep it to 3-4 punchy lines total.
         - End with: "Stay updated on daily cyber threats — follow PentestApp." before the hashtags.
         """
 
