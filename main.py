@@ -62,13 +62,13 @@ def extract_og_image(url):
     return None
 
 def get_human_photo(funny=False):
-    queries = ["stressed+programmer+computer", "funny+cat+laptop", "shocked+man+laptop"] if funny else [
-        "software+engineer+laptop+office", "cybersecurity+analyst+monitors", "startup+founder+laptop"
+    queries = ["stressed+businessman+laptop", "confused+man+computer", "tired+office+worker+desk"] if funny else [
+        "startup+team+office+laptop", "business+meeting+laptop+office", "developer+coding+office+desk"
     ]
-    url = f"{PIXABAY_API}{PIXABAY_KEY}&q={random.choice(queries)}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20"
+    url = f"{PIXABAY_API}{PIXABAY_KEY}&q={random.choice(queries)}&image_type=photo&category=business&orientation=horizontal&safesearch=true&per_page=20"
     hits = requests.get(url, timeout=10).json().get("hits", [])
     if not hits:
-        hits = requests.get(f"{PIXABAY_API}{PIXABAY_KEY}&q=technology+office&image_type=photo&per_page=20", timeout=10).json().get("hits", [])
+        hits = requests.get(f"{PIXABAY_API}{PIXABAY_KEY}&q=office+work+laptop&image_type=photo&category=business&per_page=20", timeout=10).json().get("hits", [])
     raw = requests.get(random.choice(hits)["largeImageURL"], timeout=10).content
     Image.open(BytesIO(raw)).convert("RGB").save("post_image.jpg", quality=95)
     return "post_image.jpg"
@@ -118,7 +118,7 @@ def write_post(mode, ctx=""):
     if mode == "news":
         prompt = f"Write a daily cyber briefing from these 3 stories (Story 1 MUST be first to match the image):\n{ctx}\n{rules}\nLayout:\n[Bold 1-line hook, max 9 words]\n\n1. [Story 1 title, max 8 words]\n[1 short impact line, max 9 words]\n\n2. [Story 2 title, max 8 words]\n[1 short impact line, max 9 words]\n\n3. [Story 3 title, max 8 words]\n[1 short impact line, max 9 words]\n\nStay updated on daily cyber threats — follow PentestApp.\n\n#CyberSecurity #InfoSec #ThreatIntel #CISO"
     elif mode == "pitch":
-        prompt = f"Write a high-converting LinkedIn post for PentestApp using this angle: {random.choice(ANGLES)}\nContext: {ctx}\n{BRIEF}\n{rules}\nLayout:\n[1-line hook on a real business security problem, max 9 words]\n\n[2 short lines on why it hurts startups/SMBs, max 9 words/line]\n[1 short line on what raw scanners miss, max 9 words]\n\n[2 short lines on how Nexus Zero 2.7 at pentestapp.tech verifies real risks, max 9 words/line]\n[1 short CTA line to start free or check Pro/Premium, max 9 words]\n\n[1 sharp question to spark founder/CTO comments, max 9 words]\n\n#CyberSecurity #AppSec #PenTesting #Startups"
+        prompt = f"Write a high-converting LinkedIn post for PentestApp using ONLY this angle (do NOT summarize unrelated news):\nAngle: {random.choice(ANGLES)}\n{BRIEF}\n{rules}\nLayout:\n[1-line hook on a real business security problem, max 9 words]\n\n[2 short lines on why it hurts startups/SMBs, max 9 words/line]\n[1 short line on what raw scanners miss, max 9 words]\n\n[2 short lines on how Nexus Zero 2.7 at pentestapp.tech verifies real risks, max 9 words/line]\n[1 short CTA line mentioning pentestapp.tech free Basic or Pro plan, max 9 words]\n\n[1 sharp question to spark founder/CTO comments, max 9 words]\n\n#CyberSecurity #AppSec #PenTesting #Startups"
     else:
         prompt = f"Write a witty LinkedIn caption reacting to this meme: '{ctx}'\n{rules}\nLayout:\n[2 short punchy lines joking about the meme with 1-2 emojis, max 9 words/line]\n[1 short punchline, max 8 words]\n\nStay updated on daily cyber threats — follow PentestApp. 🛡️\n\n#CyberSecurity #DevLife #InfoSec #TechHumor"
 
@@ -148,9 +148,8 @@ if __name__ == "__main__":
         title, img = get_meme()
         text = write_post("meme", title or "Shipping straight to prod on Friday")
     elif MODE == "pitch":
-        digest, _ = get_news()
         img = get_human_photo(funny=False)
-        text = write_post("pitch", digest)
+        text = write_post("pitch")
     else:
         digest, img = get_news()
         text = write_post("news", digest)
