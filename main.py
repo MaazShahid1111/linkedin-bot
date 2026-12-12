@@ -16,25 +16,44 @@ LINKEDIN_TOKEN = os.environ["LINKEDIN_ACCESS_TOKEN"]
 ORG_URN = os.environ["LINKEDIN_ORG_URN"]
 
 client = genai.Client(api_key=GEMINI_KEY)
-BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
 FEED_THN = "".join(["https://", "feeds.", "feedburner.", "com/TheHackersNews"])
 FEED_BC = "".join(["https://", "www.", "bleepingcomputer.", "com/feed/"])
-MEME_API_BASE = "".join(["https://", "meme-api.", "com/gimme/"])
-PIXABAY_BASE = "".join(["https://", "pixabay.", "com/api/?key="])
+MEME_API = "".join(["https://", "meme-api.", "com/gimme/"])
+PIXABAY_API = "".join(["https://", "pixabay.", "com/api/?key="])
 LI_INIT_URL = "".join(["https://", "api.", "linkedin.", "com/rest/images?action=initializeUpload"])
 LI_POST_URL = "".join(["https://", "api.", "linkedin.", "com/rest/posts"])
 
-def extract_og_image(article_url):
+BRIEF = """
+Brand: PentestApp (pentestapp.tech), powered by Nexus Zero 2.7.
+Audience: Startup founders, SaaS companies, website owners, SMBs, and tech teams.
+Positioning: Help customers understand which risks actually apply to their stack and what to fix first.
+Selling Points: Discover exposed external assets; identify relevant CVEs; analyze real stack applicability; controlled vulnerability verification; evidence-backed remediation reports; continuous asset change monitoring.
+Pricing (USD - NEVER invent discounts or other prices):
+- Basic: Free (one-time baseline assessment).
+- Pro: $99 one-time | $149/mo | $1,399/yr (includes 10 assets; extra: $3 one-time, $1.50/mo, $15/yr).
+- Premium: $199 one-time | $249/mo | $2,700/yr (includes 10 assets; extra: $5 one-time, $3/mo, $30/yr).
+STRICT GUARDRAILS: NEVER claim "zero false positives", "guaranteed security", "100% coverage", or "GDPR compliance". No AI fluff or emoji spam.
+"""
+
+ANGLES = [
+    "Educational: Why raw scanners bury small teams in noise instead of verifying real stack impact.",
+    "Problem/Solution: Forgotten staging subdomains and exposed assets found via external mapping.",
+    "Direct Pitch: Start with a free Basic assessment on pentestapp.tech, or upgrade to Pro ($99 one-time / $149/mo for 10 assets).",
+    "Founder Focus: Shipping fast shouldn't mean guessing which CVEs actually affect live production.",
+    "Continuous Monitoring: Attack surfaces change every deploy—how Nexus Zero 2.7 tracks emerging risks."
+]
+
+def extract_og_image(url):
     try:
-        html = requests.get(article_url, headers=BROWSER_HEADERS, timeout=10).text
-        match = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.I)
-        if not match:
-            match = re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html, re.I)
-        if match:
-            img_url = match.group(1)
-            img_bytes = requests.get(img_url, headers=BROWSER_HEADERS, timeout=10).content
-            img = Image.open(BytesIO(img_bytes)).convert("RGB")
+        html = requests.get(url, headers=HEADERS, timeout=10).text
+        m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.I)
+        if not m:
+            m = re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html, re.I)
+        if m:
+            raw = requests.get(m.group(1), headers=HEADERS, timeout=10).content
+            img = Image.open(BytesIO(raw)).convert("RGB")
             if img.width >= 400 and img.height >= 250:
                 img.save("post_image.jpg", quality=95)
                 return "post_image.jpg"
@@ -42,186 +61,98 @@ def extract_og_image(article_url):
         pass
     return None
 
-def get_real_human_photo(funny=False):
-    if funny:
-        query = random.choice([
-            "stressed+programmer+computer",
-            "funny+cat+laptop",
-            "shocked+man+computer+screen",
-            "frustrated+developer+office"
-        ])
-    else:
-        query = random.choice([
-            "software+engineer+laptop+office",
-            "cybersecurity+analyst+monitors",
-            "it+engineer+server+room",
-            "developer+working+computer+desk"
-        ])
-    api_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q={query}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20"
-    r = requests.get(api_url, timeout=10).json()
-    hits = r.get("hits", [])
+def get_human_photo(funny=False):
+    queries = ["stressed+programmer+computer", "funny+cat+laptop", "shocked+man+laptop"] if funny else [
+        "software+engineer+laptop+office", "cybersecurity+analyst+monitors", "startup+founder+laptop"
+    ]
+    url = f"{PIXABAY_API}{PIXABAY_KEY}&q={random.choice(queries)}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20"
+    hits = requests.get(url, timeout=10).json().get("hits", [])
     if not hits:
-        fallback_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q=technology+office+team&image_type=photo&per_page=20"
-        hits = requests.get(fallback_url, timeout=10).json().get("hits", [])
-    img_url = random.choice(hits)["largeImageURL"]
-    img_bytes = requests.get(img_url, timeout=10).content
-    Image.open(BytesIO(img_bytes)).convert("RGB").save("post_image.jpg", quality=95)
+        hits = requests.get(f"{PIXABAY_API}{PIXABAY_KEY}&q=technology+office&image_type=photo&per_page=20", timeout=10).json().get("hits", [])
+    raw = requests.get(random.choice(hits)["largeImageURL"], timeout=10).content
+    Image.open(BytesIO(raw)).convert("RGB").save("post_image.jpg", quality=95)
     return "post_image.jpg"
 
-def get_24h_news_with_image():
+def get_news():
     articles = []
-    for url in [FEED_THN, FEED_BC]:
-        feed = feedparser.parse(url)
-        for entry in feed.entries[:4]:
-            articles.append({
-                "title": entry.title,
-                "link": entry.link,
-                "summary": re.sub(r"<[^>]+>", "", entry.summary)[:260]
-            })
+    for feed_url in [FEED_THN, FEED_BC]:
+        for e in feedparser.parse(feed_url).entries[:4]:
+            articles.append({"title": e.title, "link": e.link, "summary": re.sub(r"<[^>]+>", "", e.summary)[:240]})
     random.shuffle(articles)
-
-    chosen_img = None
-    lead_article = None
-    other_articles = []
-    for art in articles:
-        if not chosen_img:
-            img = extract_og_image(art["link"])
+    img_path, lead, rest = None, None, []
+    for a in articles:
+        if not img_path:
+            img = extract_og_image(a["link"])
             if img:
-                chosen_img = img
-                lead_article = art
+                img_path, lead = img, a
                 continue
-        other_articles.append(art)
+        rest.append(a)
+    ordered = ([lead] if lead else []) + rest
+    if not img_path:
+        img_path = get_human_photo(funny=False)
+    digest = "\n".join([f"Story {i+1}: {a['title']} - {a['summary']}" for i, a in enumerate(ordered[:3])])
+    return digest, img_path
 
-    ordered = ([lead_article] if lead_article else []) + other_articles
-    if not chosen_img:
-        chosen_img = get_real_human_photo(funny=False)
-
-    news_digest = "\n".join([f"Story {i+1}: {a['title']} — {a['summary']}" for i, a in enumerate(ordered[:3])])
-    return news_digest, chosen_img
-
-def get_reddit_meme():
-    subreddits = ["cybersecuritymemes", "ProgrammerHumor"]
-    random.shuffle(subreddits)
-    for sub in subreddits:
+def get_meme():
+    subs = ["cybersecuritymemes", "ProgrammerHumor"]
+    random.shuffle(subs)
+    for s in subs:
         try:
-            r = requests.get(f"{MEME_API_BASE}{sub}/5", timeout=10).json()
-            for post in r.get("memes", []):
-                img_url = post.get("url", "")
-                if img_url.endswith((".jpg", ".jpeg", ".png")) and not post.get("nsfw"):
-                    img_bytes = requests.get(img_url, timeout=10).content
-                    Image.open(BytesIO(img_bytes)).convert("RGB").save("post_image.jpg", quality=95)
-                    return post.get("title", "Developer security life"), "post_image.jpg"
+            memes = requests.get(f"{MEME_API}{s}/5", timeout=10).json().get("memes", [])
+            for p in memes:
+                u = p.get("url", "")
+                if u.endswith((".jpg", ".jpeg", ".png")) and not p.get("nsfw"):
+                    raw = requests.get(u, timeout=10).content
+                    Image.open(BytesIO(raw)).convert("RGB").save("post_image.jpg", quality=95)
+                    return p.get("title", "Developer security life"), "post_image.jpg"
         except Exception:
             continue
-    return None, get_real_human_photo(funny=True)
+    return None, get_human_photo(funny=True)
 
-def write_human_post(mode, context_text=""):
-    base_rules = """
-    WRITING STYLE (CRITICAL):
-    - Write like a sharp, seasoned offensive security engineer talking to founders and CTOs—NEVER sound like generic AI ("In today's digital landscape", "Let's dive in", or buzzword fluff).
-    - Keep lines crisp (~10-12 words max per line) with clean spacing so it scans effortlessly on mobile.
-    - Spell every group name, library, and CVE ID accurately from the source text.
-    - Include 3-4 relevant hashtags at the very bottom.
-    """
-
+def write_post(mode, ctx=""):
+    rules = (
+        "RULES: Keep every line strictly 6-9 words max so lines never wrap awkwardly. "
+        "Group 2 related short lines together (single newline), with a blank line only between distinct sections. "
+        "Sound like a sharp human security engineer, never AI fluff. End with 3-4 hashtags."
+    )
     if mode == "news":
-        prompt = f"""
-        Write a sharp daily cybersecurity briefing based on these 3 real stories from the last 24 hours (Story 1 MUST be covered first because the attached image is from Story 1):
-        {context_text}
-
-        {base_rules}
-        EXACT STRUCTURE TO FOLLOW:
-        Line 1: A bold, scroll-stopping 1-line hook about the last 24 hours in cyber (e.g., "3 major security incidents hit production systems in the last 24 hours:").
-        [blank line]
-        1. [Story 1 headline in 8-10 punchy words]
-        [1 short sentence explaining what got breached/exposed and the real impact]
-        [blank line]
-        2. [Story 2 headline in 8-10 punchy words]
-        [1 short sentence explaining the vulnerability or impact]
-        [blank line]
-        3. [Story 3 headline in 8-10 punchy words]
-        [1 short sentence explaining the impact]
-        [blank line]
-        Stay updated on daily cyber threats and tech shifts — follow PentestApp.
-        [blank line]
-        #CyberSecurity #InfoSec #ThreatIntel #CISO
-        """
+        prompt = f"Write a daily cyber briefing from these 3 stories (Story 1 MUST be first to match the image):\n{ctx}\n{rules}\nLayout:\n[Bold 1-line hook, max 9 words]\n\n1. [Story 1 title, max 8 words]\n[1 short impact line, max 9 words]\n\n2. [Story 2 title, max 8 words]\n[1 short impact line, max 9 words]\n\n3. [Story 3 title, max 8 words]\n[1 short impact line, max 9 words]\n\nStay updated on daily cyber threats — follow PentestApp.\n\n#CyberSecurity #InfoSec #ThreatIntel #CISO"
     elif mode == "pitch":
-        prompt = f"""
-        Write an authoritative, high-value LinkedIn post teaching founders/CTOs about a real offensive security blind spot (such as forgotten staging subdomains, exposed APIs, misconfigured cloud storage, or unverified CVEs).
-        Context: {context_text}
-
-        {base_rules}
-        - Start with a 1-line scroll-stopping hook.
-        - Give 80% pure, actionable technical insight in 4-5 short, spaced lines so they trust our expertise.
-        - In the final 2 lines, naturally explain how our NexusZero 2.7 engine at pentestapp.tech continuously maps external assets and verifies real vulnerabilities without false positives—and invite them to run a free baseline check on their domain.
-        """
+        prompt = f"Write a high-converting LinkedIn post for PentestApp using this angle: {random.choice(ANGLES)}\nContext: {ctx}\n{BRIEF}\n{rules}\nLayout:\n[1-line hook on a real business security problem, max 9 words]\n\n[2 short lines on why it hurts startups/SMBs, max 9 words/line]\n[1 short line on what raw scanners miss, max 9 words]\n\n[2 short lines on how Nexus Zero 2.7 at pentestapp.tech verifies real risks, max 9 words/line]\n[1 short CTA line to start free or check Pro/Premium, max 9 words]\n\n[1 sharp question to spark founder/CTO comments, max 9 words]\n\n#CyberSecurity #AppSec #PenTesting #Startups"
     else:
-        prompt = f"""
-        Write a genuinely funny, relatable LinkedIn caption reacting to this tech/cybersecurity meme: "{context_text}"
+        prompt = f"Write a witty LinkedIn caption reacting to this meme: '{ctx}'\n{rules}\nLayout:\n[2 short punchy lines joking about the meme with 1-2 emojis, max 9 words/line]\n[1 short punchline, max 8 words]\n\nStay updated on daily cyber threats — follow PentestApp. 🛡️\n\n#CyberSecurity #DevLife #InfoSec #TechHumor"
 
-        RULES:
-        - Write like a witty security engineer joking with devs and CTOs.
-        - Use 2 to 3 expressive emojis naturally (like 😅, 💀, 🤦‍♂️, 🔥) to match the humor.
-        - Keep it to 3-4 punchy lines total.
-        - End with: "Stay updated on daily cyber threats — follow PentestApp. 🛡️" before 3-4 hashtags.
-        """
+    return client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt).text.strip()
 
-    res = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt
-    )
-    return res.text.strip()
-
-def post_to_linkedin(caption, image_path):
-    headers = {
-        "Authorization": f"Bearer {LINKEDIN_TOKEN}",
-        "X-Restli-Protocol-Version": "2.0.0",
-        "LinkedIn-Version": "202601"
-    }
-
-    init_res = requests.post(
-        LI_INIT_URL,
-        headers=headers,
-        json={"initializeUploadRequest": {"owner": ORG_URN}}
-    )
-    if init_res.status_code != 200:
-        print("INIT UPLOAD ERROR:", init_res.status_code, init_res.text)
-        init_res.raise_for_status()
-
-    init_data = init_res.json()
-    upload_url = init_data["value"]["uploadUrl"]
-    image_urn = init_data["value"]["image"]
-
-    with open(image_path, "rb") as f:
-        put_res = requests.put(upload_url, data=f, headers={"Authorization": f"Bearer {LINKEDIN_TOKEN}"})
-        if put_res.status_code not in (200, 201):
-            print("IMAGE BINARY UPLOAD ERROR:", put_res.status_code, put_res.text)
-            put_res.raise_for_status()
-
-    post_payload = {
+def publish(caption, img_path):
+    headers = {"Authorization": f"Bearer {LINKEDIN_TOKEN}", "X-Restli-Protocol-Version": "2.0.0", "LinkedIn-Version": "202601"}
+    init_res = requests.post(LI_INIT_URL, headers=headers, json={"initializeUploadRequest": {"owner": ORG_URN}})
+    init_res.raise_for_status()
+    val = init_res.json()["value"]
+    with open(img_path, "rb") as f:
+        requests.put(val["uploadUrl"], data=f, headers={"Authorization": f"Bearer {LINKEDIN_TOKEN}"}).raise_for_status()
+    payload = {
         "author": ORG_URN,
         "commentary": caption,
         "visibility": "PUBLIC",
         "distribution": {"feedDistribution": "MAIN_FEED"},
-        "content": {"media": {"title": "PentestApp Intelligence", "id": image_urn}},
+        "content": {"media": {"title": "PentestApp Intelligence", "id": val["image"]}},
         "lifecycleState": "PUBLISHED"
     }
-    res = requests.post(LI_POST_URL, headers=headers, json=post_payload)
-    print("LINKEDIN POST RESPONSE:", res.status_code, res.text)
+    res = requests.post(LI_POST_URL, headers=headers, json=payload)
+    print("STATUS:", res.status_code, res.text)
     res.raise_for_status()
 
 if __name__ == "__main__":
     if MODE == "meme":
-        meme_title, img_file = get_reddit_meme()
-        caption = write_human_post("meme", context_text=meme_title or "Shipping straight to production on Friday")
+        title, img = get_meme()
+        text = write_post("meme", title or "Shipping straight to prod on Friday")
     elif MODE == "pitch":
-        news_digest, _ = get_24h_news_with_image()
-        img_file = get_real_human_photo(funny=False)
-        caption = write_human_post("pitch", context_text=news_digest)
+        digest, _ = get_news()
+        img = get_human_photo(funny=False)
+        text = write_post("pitch", digest)
     else:
-        news_digest, img_file = get_24h_news_with_image()
-        caption = write_human_post("news", context_text=news_digest)
-
-    print("GENERATED CAPTION:\n", caption)
-    post_to_linkedin(caption, img_file)
+        digest, img = get_news()
+        text = write_post("news", digest)
+    print("CAPTION:\n", text)
+    publish(text, img)
