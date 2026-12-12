@@ -20,7 +20,7 @@ BROWSER_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Appl
 
 FEED_THN = "".join(["https://", "feeds.", "feedburner.", "com/TheHackersNews"])
 FEED_BC = "".join(["https://", "www.", "bleepingcomputer.", "com/feed/"])
-REDDIT_BASE = "".join(["https://", "www.", "reddit.", "com/r/"])
+MEME_API_BASE = "".join(["https://", "meme-api.", "com/gimme/"])
 PIXABAY_BASE = "".join(["https://", "pixabay.", "com/api/?key="])
 LI_INIT_URL = "".join(["https://", "api.", "linkedin.", "com/rest/images?action=initializeUpload"])
 LI_POST_URL = "".join(["https://", "api.", "linkedin.", "com/rest/posts"])
@@ -42,14 +42,22 @@ def extract_og_image(article_url):
         pass
     return None
 
-def get_real_human_photo():
-    query = random.choice([
-        "software+engineer+laptop+office",
-        "cybersecurity+analyst+monitors",
-        "it+engineer+server+room",
-        "developer+working+computer+desk"
-    ])
-    api_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q={query}&image_type=photo&category=computer&orientation=horizontal&safesearch=true&per_page=20"
+def get_real_human_photo(funny=False):
+    if funny:
+        query = random.choice([
+            "stressed+programmer+computer",
+            "funny+cat+laptop",
+            "shocked+man+computer+screen",
+            "frustrated+developer+office"
+        ])
+    else:
+        query = random.choice([
+            "software+engineer+laptop+office",
+            "cybersecurity+analyst+monitors",
+            "it+engineer+server+room",
+            "developer+working+computer+desk"
+        ])
+    api_url = f"{PIXABAY_BASE}{PIXABAY_KEY}&q={query}&image_type=photo&orientation=horizontal&safesearch=true&per_page=20"
     r = requests.get(api_url, timeout=10).json()
     hits = r.get("hits", [])
     if not hits:
@@ -86,7 +94,7 @@ def get_24h_news_with_image():
 
     ordered = ([lead_article] if lead_article else []) + other_articles
     if not chosen_img:
-        chosen_img = get_real_human_photo()
+        chosen_img = get_real_human_photo(funny=False)
 
     news_digest = "\n".join([f"Story {i+1}: {a['title']} — {a['summary']}" for i, a in enumerate(ordered[:3])])
     return news_digest, chosen_img
@@ -96,24 +104,21 @@ def get_reddit_meme():
     random.shuffle(subreddits)
     for sub in subreddits:
         try:
-            url = f"{REDDIT_BASE}{sub}/top.json?t=day&limit=12"
-            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (CyberDigest/2.0)"}, timeout=10)
-            posts = r.json().get("data", {}).get("children", [])
-            for p in posts:
-                data = p["data"]
-                img_url = data.get("url", "")
-                if img_url.endswith((".jpg", ".jpeg", ".png")) and not data.get("over_18"):
+            r = requests.get(f"{MEME_API_BASE}{sub}/5", timeout=10).json()
+            for post in r.get("memes", []):
+                img_url = post.get("url", "")
+                if img_url.endswith((".jpg", ".jpeg", ".png")) and not post.get("nsfw"):
                     img_bytes = requests.get(img_url, timeout=10).content
                     Image.open(BytesIO(img_bytes)).convert("RGB").save("post_image.jpg", quality=95)
-                    return data.get("title", "Cybersecurity life"), "post_image.jpg"
+                    return post.get("title", "Developer security life"), "post_image.jpg"
         except Exception:
             continue
-    return None, get_real_human_photo()
+    return None, get_real_human_photo(funny=True)
 
 def write_human_post(mode, context_text=""):
     base_rules = """
     WRITING STYLE (CRITICAL):
-    - Write like a sharp, seasoned offensive security engineer talking to founders and CTOs—NEVER sound like generic AI ("In today's digital landscape", "Let's dive in", emoji spam, or buzzword fluff).
+    - Write like a sharp, seasoned offensive security engineer talking to founders and CTOs—NEVER sound like generic AI ("In today's digital landscape", "Let's dive in", or buzzword fluff).
     - Keep lines crisp (~10-12 words max per line) with clean spacing so it scans effortlessly on mobile.
     - Spell every group name, library, and CVE ID accurately from the source text.
     - Include 3-4 relevant hashtags at the very bottom.
@@ -153,11 +158,13 @@ def write_human_post(mode, context_text=""):
         """
     else:
         prompt = f"""
-        Write a short, witty, relatable LinkedIn caption reacting to this cybersecurity meme: "{context_text}"
+        Write a genuinely funny, relatable LinkedIn caption reacting to this tech/cybersecurity meme: "{context_text}"
 
-        {base_rules}
+        RULES:
+        - Write like a witty security engineer joking with devs and CTOs.
+        - Use 2 to 3 expressive emojis naturally (like 😅, 💀, 🤦‍♂️, 🔥) to match the humor.
         - Keep it to 3-4 punchy lines total.
-        - End with: "Stay updated on daily cyber threats — follow PentestApp." before the hashtags.
+        - End with: "Stay updated on daily cyber threats — follow PentestApp. 🛡️" before 3-4 hashtags.
         """
 
     res = client.models.generate_content(
@@ -207,10 +214,10 @@ def post_to_linkedin(caption, image_path):
 if __name__ == "__main__":
     if MODE == "meme":
         meme_title, img_file = get_reddit_meme()
-        caption = write_human_post("meme", context_text=meme_title or "Security vs Developers")
+        caption = write_human_post("meme", context_text=meme_title or "Shipping straight to production on Friday")
     elif MODE == "pitch":
         news_digest, _ = get_24h_news_with_image()
-        img_file = get_real_human_photo()
+        img_file = get_real_human_photo(funny=False)
         caption = write_human_post("pitch", context_text=news_digest)
     else:
         news_digest, img_file = get_24h_news_with_image()
