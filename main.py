@@ -34,7 +34,7 @@ Pricing (USD - NEVER invent discounts or other prices):
 - Basic: Free (one-time baseline assessment).
 - Pro: $99 one-time | $149/mo | $1,399/yr (includes 10 assets; extra: $3 one-time, $1.50/mo, $15/yr).
 - Premium: $199 one-time | $249/mo | $2,700/yr (includes 10 assets; extra: $5 one-time, $3/mo, $30/yr).
-STRICT GUARDRAILS: NEVER claim "zero false positives", "guaranteed security", "100% coverage", or "GDPR compliance". No AI fluff or emoji spam.
+STRICT GUARDRAILS: NEVER claim "zero false positives", "guaranteed security", "100% coverage", or "GDPR compliance". No AI fluff, no markdown asterisks (**), and no emoji spam.
 """
 
 ANGLES = [
@@ -111,18 +111,20 @@ def get_meme():
 
 def write_post(mode, ctx=""):
     rules = (
-        "RULES: Keep every line strictly 6-9 words max so lines never wrap awkwardly. "
+        "RULES: Plain text ONLY—never use markdown asterisks (**) or formatting symbols. "
+        "Keep every line strictly 6-9 words max so lines never wrap awkwardly. "
         "Group 2 related short lines together (single newline), with a blank line only between distinct sections. "
         "Sound like a sharp human security engineer, never AI fluff. End with 3-4 hashtags."
     )
     if mode == "news":
-        prompt = f"Write a daily cyber briefing from these 3 stories (Story 1 MUST be first to match the image):\n{ctx}\n{rules}\nLayout:\n[Bold 1-line hook, max 9 words]\n\n1. [Story 1 title, max 8 words]\n[1 short impact line, max 9 words]\n\n2. [Story 2 title, max 8 words]\n[1 short impact line, max 9 words]\n\n3. [Story 3 title, max 8 words]\n[1 short impact line, max 9 words]\n\nStay updated on daily cyber threats — follow PentestApp.\n\n#CyberSecurity #InfoSec #ThreatIntel #CISO"
+        prompt = f"Write a daily cyber briefing from these 3 stories (Story 1 MUST be first to match the image):\n{ctx}\n{rules}\nLayout:\n[Strong 1-line hook, max 9 words]\n\n1. [Story 1 title, max 8 words]\n[1 short impact line, max 9 words]\n\n2. [Story 2 title, max 8 words]\n[1 short impact line, max 9 words]\n\n3. [Story 3 title, max 8 words]\n[1 short impact line, max 9 words]\n\nStay updated on daily cyber threats — follow PentestApp.\n\n#CyberSecurity #InfoSec #ThreatIntel #CISO"
     elif mode == "pitch":
-        prompt = f"Write a high-converting LinkedIn post for PentestApp using ONLY this angle (do NOT summarize unrelated news):\nAngle: {random.choice(ANGLES)}\n{BRIEF}\n{rules}\nLayout:\n[1-line hook on a real business security problem, max 9 words]\n\n[2 short lines on why it hurts startups/SMBs, max 9 words/line]\n[1 short line on what raw scanners miss, max 9 words]\n\n[2 short lines on how Nexus Zero 2.7 at pentestapp.tech verifies real risks, max 9 words/line]\n[1 short CTA line mentioning pentestapp.tech free Basic or Pro plan, max 9 words]\n\n[1 sharp question to spark founder/CTO comments, max 9 words]\n\n#CyberSecurity #AppSec #PenTesting #Startups"
+        prompt = f"Write a high-converting LinkedIn post for PentestApp using ONLY this angle:\nAngle: {random.choice(ANGLES)}\n{BRIEF}\n{rules}\nLayout:\n[1-line hook on a real business security problem, max 9 words]\n\n[2 short lines on why it hurts startups/SMBs, max 9 words/line]\n[1 short line on what raw scanners miss, max 9 words]\n\n[2 short lines on how Nexus Zero 2.7 at pentestapp.tech verifies real risks, max 9 words/line]\n[1 short CTA line mentioning pentestapp.tech free Basic or Pro plan, max 9 words]\n\n[1 sharp question to spark founder/CTO comments, max 9 words]\n\n#CyberSecurity #AppSec #PenTesting #Startups"
     else:
         prompt = f"Write a witty LinkedIn caption reacting to this meme: '{ctx}'\n{rules}\nLayout:\n[2 short punchy lines joking about the meme with 1-2 emojis, max 9 words/line]\n[1 short punchline, max 8 words]\n\nStay updated on daily cyber threats — follow PentestApp. 🛡️\n\n#CyberSecurity #DevLife #InfoSec #TechHumor"
 
-    return client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt).text.strip()
+    raw_text = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt).text.strip()
+    return raw_text.replace("**", "").replace("*", "")
 
 def publish(caption, img_path):
     headers = {"Authorization": f"Bearer {LINKEDIN_TOKEN}", "X-Restli-Protocol-Version": "2.0.0", "LinkedIn-Version": "202601"}
